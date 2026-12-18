@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { createTiltMapper } from '../src/components/ambientOrientation.js';
+
+const tilt = createTiltMapper();
+assert.equal(tilt.read(null, 0, 0), null);
+assert.equal(tilt.read(30, NaN, 0), null);
+assert.deepEqual(tilt.read(40, 5, 0), { x: 0, y: 0 });
+assert.deepEqual(tilt.read(40, 15, 0), { x: .5, y: 0 }, 'Sideways tilt stays horizontal');
+assert.deepEqual(tilt.read(52, 5, 0), { x: 0, y: 1 }, 'A comfortable forward tilt drives the full vertical range');
+assert.deepEqual(tilt.read(28, 5, 0), { x: 0, y: -1 }, 'Backward tilt drives the opposite vertical direction');
+assert.deepEqual(tilt.read(46, 15, 0), { x: .5, y: .5 });
+assert.deepEqual(tilt.read(90, -40, 0), { x: -1, y: 1 });
+tilt.reset();
+assert.deepEqual(tilt.read(70, 0, 90), { x: 0, y: 0 });
+const landscape = tilt.read(80, 10, 90);
+assert.ok(Math.abs(landscape.x - .5) < .0001);
+assert.ok(Math.abs(landscape.y + 10 / 12) < .0001);
+assert.deepEqual(tilt.read(-30, 2, -90), { x: 0, y: 0 }, 'Rotating the screen recalibrates');
+tilt.reset();
+tilt.read(179, 0, 0);
+assert.ok(Math.abs(tilt.read(-179, 0, 0).y - 2 / 12) < .0001, 'Angle wrapping does not cause a jump');
+tilt.reset();
+tilt.read(40, 0, 0);
+assert.deepEqual(tilt.read(40.05, .05, 0), { x: 0, y: 0 }, 'Sensor noise is ignored');
+console.log('Ambient orientation mapping: passed');

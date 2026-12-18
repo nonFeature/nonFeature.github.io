@@ -1,11 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import { MantineProvider } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { siteTheme, siteCssVariables } from './theme';
 import NavigationDrawer from './components/NavigationDrawer';
 import OrgHome from './components/OrgHome';
 import ProjectsSection from './components/ProjectsSection';
 import DocsSection from './components/DocsSection';
 import CommunitySection from './components/CommunitySection';
+import AmbientBackground from './components/AmbientBackground';
 
 const VALID_DESTINATIONS = ['main', 'projects', 'docs', 'contact'];
+const DESTINATION_LABELS = { main: 'Главная', projects: 'Проекты', docs: 'Справка', contact: 'Связь' };
+const THEME_STORAGE_KEY = 'nonfeature_theme';
+const LEGACY_THEME_STORAGE_KEY = 'md3_theme';
 
 const getDestinationFromHash = () => {
   const hash = window.location.hash.replace('#', '').trim();
@@ -14,131 +22,88 @@ const getDestinationFromHash = () => {
 
 export default function App() {
   const [activeDestination, setActiveDestination] = useState(() => getDestinationFromHash());
-  const [collapsed, setCollapsed] = useState(() => {
-    const saved = localStorage.getItem('md3_drawer_collapsed');
-    return saved !== null ? JSON.parse(saved) : false;
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY) ?? localStorage.getItem(LEGACY_THEME_STORAGE_KEY);
+    return ['light', 'dark', 'amoled'].includes(saved) ? saved : 'dark';
   });
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem('md3_theme') || 'dark');
+  const requestedDestinationRef = useRef(activeDestination);
+  const transitionRef = useRef(null);
+  const navigationRef = useRef(0);
+  const desktop = useMediaQuery('(min-width: 48em)', undefined, { getInitialValueInEffect: false });
 
-  // Persist desktop drawer collapsed state in localStorage
-  useEffect(() => {
-    localStorage.setItem('md3_drawer_collapsed', JSON.stringify(collapsed));
-  }, [collapsed]);
-
-  // Sync window.location.hash when activeDestination changes
-  useEffect(() => {
-    if (window.location.hash !== `#${activeDestination}`) {
-      window.location.hash = activeDestination;
-    }
-  }, [activeDestination]);
-
-  // Listen to browser hashchange (Back / Forward navigation or manual URL edit)
-  useEffect(() => {
-    const handleHashChange = () => {
-      const dest = getDestinationFromHash();
-      setActiveDestination(dest);
+  const navigate = useCallback((destination) => {
+    if (destination === requestedDestinationRef.current) return;
+    requestedDestinationRef.current = destination;
+    const navigation = ++navigationRef.current;
+    transitionRef.current?.skipTransition();
+    const update = () => {
+      if (navigation !== navigationRef.current) return;
+      flushSync(() => setActiveDestination(destination));
     };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      update();
+      return;
+    }
+    // Старый раздел гаснет до появления нового, без сдвига.
+    const transition = document.startViewTransition(update);
+    transitionRef.current = transition;
+    // При быстрой смене разделов skipTransition отклоняет ready, это штатно.
+    transition.ready.catch(() => {});
+    transition.finished.catch(() => {}).then(() => {
+      if (transitionRef.current === transition) transitionRef.current = null;
+    });
   }, []);
 
-  // Sync theme attribute on <html> element
+  // URL меняет сам браузер: ссылки, прямой переход и Назад / Вперёд.
+  // Не записываем hash из состояния, чтобы переход не создавал лишнюю историю.
+  useEffect(() => {
+    const handleHashChange = () => {
+      navigate(getDestinationFromHash());
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    handleHashChange();
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [navigate]);
+
+  useEffect(() => {
+    document.title = `${DESTINATION_LABELS[activeDestination]} — nonFeature`;
+  }, [activeDestination]);
+
+  // Сохраняем выбранную тему и применяем её ко всему документу.
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('md3_theme', theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
   }, [theme]);
 
-  const handleToggleTheme = () => {
-    setTheme(prev => {
-      if (prev === 'light') return 'dark';
-      if (prev === 'dark') return 'amoled';
-      return 'light';
-    });
-  };
-
   return (
-    <div className="m3-app-shell">
-      {/* Side Navigation Drawer with attached edge toggle button */}
+    <MantineProvider theme={siteTheme} cssVariablesResolver={siteCssVariables} forceColorScheme={theme === 'light' ? 'light' : 'dark'}>
+      <div className="site-app-shell">
+      <AmbientBackground theme={theme} destination={activeDestination} />
+      <a className="skip-link" href="#main-content" onClick={event => {
+        event.preventDefault();
+        document.getElementById('main-content').focus();
+      }}>К содержимому</a>
       <NavigationDrawer
         activeDestination={activeDestination}
-        onSelectDestination={setActiveDestination}
         theme={theme}
-        onToggleTheme={handleToggleTheme}
-        collapsed={collapsed}
-        onToggleCollapse={() => setCollapsed(!collapsed)}
-        mobileOpen={mobileOpen}
-        onToggleMobile={() => setMobileOpen(prev => !prev)}
-        onCloseMobile={() => setMobileOpen(false)}
+        onSelectTheme={setTheme}
+        desktop={desktop}
       />
 
-      {/* Main Content Workspace */}
-      <div className={`m3-workspace ${collapsed ? 'drawer-collapsed' : ''}`}>
-        <main className="m3-content-body">
-          <div className="destination-pane animate-fade-in" key={activeDestination}>
-            {activeDestination === 'main' && <OrgHome />}
-            {activeDestination === 'projects' && <ProjectsSection />}
-            {activeDestination === 'docs' && <DocsSection />}
-            {activeDestination === 'contact' && <CommunitySection />}
-          </div>
-        </main>
+      <main className="site-main" id="main-content" tabIndex={-1}>
+        <div className="destination-pane" key={activeDestination}>
+          {activeDestination === 'main' && <OrgHome />}
+          {activeDestination === 'projects' && <ProjectsSection />}
+          {activeDestination === 'docs' && <DocsSection />}
+          {activeDestination === 'contact' && <CommunitySection />}
+        </div>
+      </main>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {DESTINATION_LABELS[activeDestination]}
+      </p>
+
       </div>
-
-      <style>{`
-        .m3-app-shell {
-          display: flex;
-          min-height: 100vh;
-          min-height: 100dvh;
-          background-color: var(--md-sys-color-background);
-          color: var(--md-sys-color-on-background);
-          width: 100%;
-          overflow-x: hidden;
-        }
-
-        .m3-workspace {
-          flex: 1;
-          display: flex;
-          flex-direction: column;
-          min-width: 0;
-          margin-left: 300px;
-          transition: margin-left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        .m3-workspace.drawer-collapsed {
-          margin-left: 78px;
-        }
-
-        .m3-content-body {
-          flex: 1;
-          display: flex;
-          flex-direction: column;
-          padding: 32px;
-          width: 100%;
-        }
-
-        .destination-pane {
-          flex: 1;
-          width: 100%;
-        }
-
-        @media (max-width: 768px) {
-          .m3-app-shell {
-            flex-direction: column;
-            width: 100%;
-          }
-
-          .m3-workspace,
-          .m3-workspace.drawer-collapsed {
-            margin-left: 0 !important;
-            width: 100%;
-          }
-
-          .m3-content-body {
-            padding: 72px 16px 16px 16px;
-            width: 100%;
-          }
-        }
-      `}</style>
-    </div>
+    </MantineProvider>
   );
 }
