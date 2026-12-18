@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { firefox } from 'playwright';
 import { preview } from 'vite';
+import { launchFirefox } from './firefox.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 await access(path.join(root, 'dist/index.html'));
 const server = await preview({ root, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } });
-const browser = await firefox.launch();
+const browser = await launchFirefox();
 const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}/`;
 let checks = 0;
 const check = (condition, message) => { assert.ok(condition, message); checks += 1; };

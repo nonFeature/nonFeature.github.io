@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { firefox } from 'playwright';
 import { createServer } from 'vite';
+import { launchFirefox } from './firefox.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 // Drive the real renderer with a deterministic clock, not synthetic GPU output.
@@ -156,7 +156,7 @@ const server = await createServer({ root, configFile: false, logLevel: 'error',
   }],
 });
 await server.listen();
-const browser = await firefox.launch();
+const browser = await launchFirefox();
 const failures = [];
 let checks = 0;
 const check = (condition, message) => { checks += 1; if (!condition) failures.push(message); };

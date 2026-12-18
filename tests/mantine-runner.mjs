@@ -1,8 +1,8 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { firefox } from 'playwright';
 import { preview } from 'vite';
+import { launchFirefox } from './firefox.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const widths = [320, 390, 599, 600, 767, 768, 839, 840, 1280, 1920];
@@ -20,7 +20,7 @@ function check(name, condition, detail = '') {
 async function openPage(browser, baseUrl, width, height = 900, reducedMotion = 'no-preference') {
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion });
   const page = await context.newPage();
-  page.setDefaultTimeout(12_000);
+  page.setDefaultTimeout(20_000);
   page.on('console', message => {
     if (message.type() === 'error') browserErrors.push(`console: ${message.text()}`);
   });
@@ -768,7 +768,7 @@ async function main() {
     const address = server.httpServer.address();
     if (!address || typeof address === 'string') throw new Error('Vite preview did not bind an HTTP port');
     const baseUrl = `http://127.0.0.1:${address.port}/`;
-    browser = await firefox.launch({ headless: true });
+    browser = await launchFirefox();
     for (const width of widths) {
       let context;
       try {
