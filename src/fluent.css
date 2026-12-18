@@ -136,19 +136,6 @@ html[data-theme='light'] .site-ambient-canvas { opacity: .35; }
   .site-ambient::after { background: linear-gradient(180deg, var(--site-bg), color-mix(in srgb, var(--site-bg) 80%, transparent) 38%, transparent 90%); }
 }
 @media (forced-colors: active) { .site-ambient { display: none; } }
-.ambient-tilt-permission {
-  position: fixed;
-  z-index: 9;
-  inset: auto 1.5rem calc(7.5rem + env(safe-area-inset-bottom, 0px)) auto;
-  min-block-size: 2.75rem;
-  max-inline-size: calc(100vw - 3rem);
-  padding: .625rem 1rem;
-  border: 0;
-  border-radius: 1.5rem;
-  background: var(--site-surface);
-  color: var(--site-text);
-  font-size: .75rem;
-}
 .site-header {
   position: fixed;
   z-index: 10;

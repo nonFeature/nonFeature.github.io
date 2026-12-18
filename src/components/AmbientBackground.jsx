@@ -100,10 +100,6 @@ export default function AmbientBackground({ theme, destination }) {
       <div className="site-ambient" aria-hidden="true">
         <canvas ref={canvasRef} className="site-ambient-canvas" />
       </div>
-      {tilt.canRequest && <button className="ambient-tilt-permission" type="button"
-        disabled={tilt.permission === 'requesting'} onClick={tilt.requestPermission}>
-        Включить наклон фона
-      </button>}
       {tilt.permission === 'denied' && <p className="sr-only" role="status">Доступ к датчику наклона не разрешён. Фон остаётся неподвижным.</p>}
     </>
   );

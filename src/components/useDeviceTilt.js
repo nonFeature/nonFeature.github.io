@@ -26,6 +26,47 @@ export default function useDeviceTilt(onMove) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!eligible || permission !== 'prompt') return;
+    let disposed = false;
+    let requested = false;
+
+    // Reuse the browser's existing grant, not a localStorage permission guess.
+    // Safari may not support these descriptors; keep the gesture fallback then.
+    if (navigator.permissions?.query) {
+      Promise.all(['accelerometer', 'gyroscope'].map(name => navigator.permissions.query({ name })))
+        .then(statuses => {
+          if (disposed || requested) return;
+          if (statuses.every(status => status.state === 'granted')) setPermission('granted');
+          else if (statuses.some(status => status.state === 'denied')) setPermission('denied');
+        }).catch(() => {});
+    }
+
+    const requestOnFirstGesture = async event => {
+      if (requested || !event.isTrusted) return;
+      if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+      const request = window.DeviceOrientationEvent.requestPermission;
+      if (typeof request !== 'function') return;
+      requested = true;
+      setPermission('requesting');
+      // Keep the call synchronous with the trusted gesture: browsers can require
+      // transient activation. Do not await a Permissions API query before this.
+      try {
+        const result = await request.call(window.DeviceOrientationEvent);
+        if (mountedRef.current) setPermission(result === 'granted' ? 'granted' : 'denied');
+      } catch {
+        if (mountedRef.current) setPermission('denied');
+      }
+    };
+    window.addEventListener('click', requestOnFirstGesture, true);
+    window.addEventListener('keydown', requestOnFirstGesture, true);
+    return () => {
+      disposed = true;
+      window.removeEventListener('click', requestOnFirstGesture, true);
+      window.removeEventListener('keydown', requestOnFirstGesture, true);
+    };
+  }, [eligible, permission]);
+
   const active = eligible && permission === 'granted';
   useEffect(() => {
     if (!active) return;
@@ -51,19 +92,5 @@ export default function useDeviceTilt(onMove) {
     };
   }, [active]);
 
-  async function requestPermission() {
-    if (!eligible || permission !== 'prompt') return;
-    // Call directly in the click handler: iOS requires transient activation.
-    const request = window.DeviceOrientationEvent.requestPermission;
-    if (typeof request !== 'function') return;
-    setPermission('requesting');
-    try {
-      const result = await request.call(window.DeviceOrientationEvent);
-      if (mountedRef.current) setPermission(result === 'granted' ? 'granted' : 'denied');
-    } catch {
-      if (mountedRef.current) setPermission('denied');
-    }
-  }
-
-  return { active, permission, canRequest: eligible && (permission === 'prompt' || permission === 'requesting'), requestPermission };
+  return { active, permission };
 }

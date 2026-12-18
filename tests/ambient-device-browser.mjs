@@ -13,12 +13,12 @@ const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}/`;
 let checks = 0;
 const check = (condition, message) => { assert.ok(condition, message); checks += 1; };
 
-async function mobile(permission = 'automatic', reducedMotion = 'no-preference') {
+async function mobile(permission = 'automatic', reducedMotion = 'no-preference', cachedPermission = null) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(permissionMode => {
+  await page.addInitScript(({ permissionMode, cachedPermission }) => {
     localStorage.setItem('nonfeature_theme', 'dark');
     const original = window.matchMedia.bind(window);
     window.matchMedia = query => {
@@ -28,6 +28,12 @@ async function mobile(permission = 'automatic', reducedMotion = 'no-preference')
       return result;
     };
     window.__permissionCalls = 0;
+    Object.defineProperty(navigator, 'permissions', { value: {
+      async query() {
+        if (cachedPermission === null) throw new TypeError('Sensor permission query unsupported');
+        return { state: cachedPermission };
+      },
+    } });
     const orientation = class extends Event {};
     if (permissionMode !== 'automatic') orientation.requestPermission = async () => {
       window.__permissionCalls += 1;
@@ -65,7 +71,7 @@ async function mobile(permission = 'automatic', reducedMotion = 'no-preference')
         return result;
       };
     }
-  }, permission);
+  }, { permissionMode: permission, cachedPermission });
   await page.goto(`${baseUrl}#contact`);
   await page.waitForFunction(() => document.querySelector('.site-ambient-canvas')?.dataset.ready === 'true');
   await page.waitForTimeout(300);
@@ -76,7 +82,7 @@ try {
   const automatic = await mobile();
   try {
     const { page } = automatic;
-    check(await page.locator('.ambient-tilt-permission').count() === 0, 'No permission UI when the sensor API needs no prompt');
+    check(await page.locator('.ambient-tilt-permission').count() === 0, 'There is no separate sensor-permission button');
     const neutral = await page.evaluate(() => window.__tiltSignature);
     const foreground = await page.locator('#contact-heading').boundingBox();
     await page.evaluate(() => { window.__sendTilt(null, null); window.__sendTilt(40, 0); });
@@ -125,14 +131,18 @@ try {
     const test = await mobile(permission);
     try {
       const { page } = test;
-      check(await page.evaluate(() => window.__permissionCalls === 0), 'Permission is never requested automatically');
+      check(await page.evaluate(() => window.__permissionCalls === 0), 'The browser permission API is not called before a user gesture');
       const before = await page.evaluate(() => window.__tiltSignature);
       await page.evaluate(() => { window.__sendTilt(40, 0); window.__sendTilt(55, 15); });
       await page.waitForTimeout(150);
       check(await page.evaluate(value => window.__tiltSignature === value, before), 'Sensor input is ignored until permission is granted');
-      await page.getByRole('button', { name: 'Включить наклон фона', exact: true }).click();
-      await page.waitForFunction(() => !document.querySelector('.ambient-tilt-permission'));
-      check(await page.evaluate(() => window.__permissionCalls === 1), 'Explicit click requests sensor permission exactly once');
+      check(await page.locator('.ambient-tilt-permission').count() === 0, 'A separate permission button is not rendered');
+      await page.evaluate(() => document.querySelector('nav a[href="#contact"]').click());
+      check(await page.evaluate(() => window.__permissionCalls === 0), 'Synthetic clicks cannot request sensor permission');
+      await page.locator('nav a[href="#contact"]').click();
+      await page.waitForFunction(() => window.__permissionCalls === 1);
+      check(await page.evaluate(() => window.__permissionCalls === 1), 'The first trusted site interaction requests permission exactly once');
+      await page.waitForTimeout(50);
       await page.evaluate(() => { window.__sendTilt(40, 0); window.__sendTilt(55, 15); });
       await page.waitForTimeout(1200);
       check(await page.evaluate(({ before, allowed }) => (window.__tiltSignature !== before) === allowed,
@@ -140,14 +150,36 @@ try {
       await page.locator('nav a[href="#projects"]').click();
       await page.locator('#projects-heading').waitFor();
       check(true, 'Navigation is usable regardless of sensor permission');
+      check(await page.evaluate(() => window.__permissionCalls === 1), 'Later interactions do not repeat a granted, denied, or failed request');
       assert.deepEqual(test.errors, []); checks += 1;
     } finally { await test.context.close(); }
   }
 
+  const cached = await mobile('granted', 'no-preference', 'granted');
+  try {
+    const before = await cached.page.evaluate(() => window.__tiltSignature);
+    await cached.page.evaluate(() => { window.__sendTilt(40, 0); window.__sendTilt(55, 15); });
+    await cached.page.waitForTimeout(1200);
+    check(await cached.page.evaluate(value => window.__tiltSignature !== value, before), 'Previously granted sensors animate without any tap');
+    await cached.page.locator('nav a[href="#contact"]').click();
+    check(await cached.page.evaluate(() => window.__permissionCalls === 0), 'Previously granted sensors never show another permission prompt');
+    assert.deepEqual(cached.errors, []); checks += 1;
+  } finally { await cached.context.close(); }
+
+  const keyboard = await mobile('granted');
+  try {
+    await keyboard.page.locator('nav a[href="#contact"]').focus();
+    await keyboard.page.keyboard.press('Enter');
+    await keyboard.page.waitForFunction(() => window.__permissionCalls === 1);
+    check(await keyboard.page.evaluate(() => window.__permissionCalls === 1), 'Keyboard activation requests permission once, not again on its generated click');
+    assert.deepEqual(keyboard.errors, []); checks += 1;
+  } finally { await keyboard.context.close(); }
+
   for (const [permission, motion] of [['unsupported', 'no-preference'], ['granted', 'reduce']]) {
     const test = await mobile(permission, motion);
     try {
-      check(await test.page.locator('.ambient-tilt-permission').count() === 0, 'Unavailable or reduced-motion devices show no sensor prompt');
+      check(await test.page.locator('.ambient-tilt-permission').count() === 0, 'Unavailable or reduced-motion devices show no sensor control');
+      await test.page.locator('nav a[href="#contact"]').click();
       check(await test.page.evaluate(() => window.__permissionCalls === 0), 'No sensor permission request on disabled devices');
     } finally { await test.context.close(); }
   }
